@@ -1,0 +1,31 @@
+[project]
+name = "pusd-board"
+version = "0.1.0"
+description = "Scraper for Pleasanton USD public board meeting agendas and minutes (Simbli/eBoardSolutions)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "playwright>=1.44",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.2",
+    "markdownify>=0.12",
+    "python-dateutil>=2.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+pusd-board = "pusd_board.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["pusd_board"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

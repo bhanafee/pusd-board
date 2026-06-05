@@ -1,0 +1,3 @@
+# Test fixtures are captured verbatim from the live site; do not let git
+# normalize line endings or otherwise mutate them.
+tests/fixtures/** -text

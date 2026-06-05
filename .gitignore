@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Playwright browser profile / session cookies (session state — keep private)
+data/.browser/
+data/state.json
+
+# Scraped output (regenerate by running the scraper)
+data/meetings/
+
+# Editor / OS / local tool cruft
+.DS_Store
+.claude/settings.local.json
+
+# Scratch recon artifacts (note: listing.html is tracked as a test fixture)
+cookies.txt
