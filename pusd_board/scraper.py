@@ -56,7 +56,7 @@ def scrape_meeting(
     *,
     download_files: bool = True,
 ) -> MeetingRecord:
-    payload = sess.capture_meeting(ref.mid)
+    payload = sess.capture_meeting(ref.mid, want_minutes=ref.minutes_published)
     record = build_record(ref, payload)
     store.write_raw(ref, payload.html, payload.api)
 

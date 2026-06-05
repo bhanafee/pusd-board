@@ -89,7 +89,9 @@ def minutes_markdown(rec: MeetingRecord) -> str:
     for block in rec.minutes_blocks:
         title = (block.get("title") or "").strip()
         if title:
-            parts.append(f"## {title}")
+            # Mirror the agenda outline depth as heading level (## .. ######).
+            depth = min(6, 2 + int(block.get("level") or 0))
+            parts.append(f"{'#' * depth} {title}")
             parts.append("")
         text = html_to_text(block.get("html"))
         if text:

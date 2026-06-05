@@ -89,7 +89,8 @@ loads the real content as JSON from `/Services/api/...`. The key endpoints:
 | `MeetingView/GetItemsTreeDTO` | nested **agenda item tree** (titles, levels, `bulletLabel`, `HasAttachment`) |
 | `GetMeeting` | metadata + `HeaderHTML`/`FooterHTML` (the meeting procedures text) |
 | `GetSupportingDocuments` | **meeting-level** attachments + hyperlinks |
-| `GetMinutes` | minutes (`Minutes` HTML + `ChildMinutesLst` per item); `null` when unpublished |
+| `GetMinutes` | an **empty stub** on agenda load (do not use — see below) |
+| `GetMeetingMinutes` | the **real minutes** (attendance + per-item notes), only after the MINUTES tab is selected |
 | `GetVerticalTab` | which viewer tabs are populated |
 
 These endpoints are authenticated with a per-session **`sct` token** plus
@@ -103,6 +104,32 @@ load yields agenda + minutes + docs + metadata together.
 > was a dead end anyway — the agenda renders into an Angular CDK tree whose body
 > text is ~1 KB while the page HTML is ~400 KB (content lives in JSON, not text
 > nodes), and a `loader.gif` shows until the AJAX completes.
+
+### Minutes live behind the MINUTES tab (the two-endpoint trap)
+
+There are **two** minutes endpoints, and the obvious one is a decoy:
+
+- `GetMinutes` fires automatically on agenda load but **always returns an empty
+  stub** (`Minutes: ""`, `ChildMinutesLst: null`) — even for meetings whose
+  minutes are published. Parsing it makes every meeting look minute-less. (This
+  was a real bug: a 150-day backfill of 41 meetings produced **zero**
+  `minutes.md` until we found the second endpoint.)
+- The populated payload comes from **`GetMeetingMinutes`**, which the Angular app
+  only requests when the **top-level MINUTES tab is activated**. So we click it:
+  `page.locator("[role=tab][aria-controls='tab2']")`. (Watch out: there are
+  *two* "Minutes" controls in the DOM — the top-level meeting tab `tab2`, and a
+  hidden per-item detail tab `itmMinutesTab`. Only `tab2` is the right one; the
+  per-item one errors with `{"Message":"An error has occurred."}`.)
+- `GetMeetingMinutes` returns `AttendessHtml` (attendance roster) +
+  `LstItemMinutes`, a recursive tree (`Title`, `Minutes` HTML, `ChildMinutesLst`,
+  `Level`) mirroring the agenda outline. This district records vote outcomes as
+  prose inside each item's `Minutes` HTML; the structured `MeetingOnlineVotings`
+  / `VotingHTML` fields are empty.
+- We only click the tab when the listing flagged the meeting as published
+  (`want_minutes`), then click back to the **AGENDA tab (`tab1`)** so the agenda
+  accordion is restored for the per-item attachment download that follows.
+- Whether minutes are published is also visible in `GetVerticalTab`
+  (`MinutePublishStatus: "2"`), independent of the listing's `ViewMinutes` flag.
 
 ### Per-item attachment PDFs (the fiddliest part)
 
@@ -167,10 +194,12 @@ listing grid ─► fetch (Playwright + Incapsula) ─► capture JSON API
    listing to clear Incapsula).
 2. `select_meetings` — parse the listing, keep meetings inside the **rolling
    window** (every upcoming meeting + `lookback_days` of past, default 31).
-3. For each meeting: `capture_meeting(mid)` loads ViewMeeting once and intercepts
-   the JSON; `build_record` parses it; attachments are downloaded (meeting-level
-   by URL, per-item via the accordion-click flow); then `agenda.md`,
-   `minutes.md`, `meeting.json`, and the raw HTML/JSON are written.
+3. For each meeting: `capture_meeting(mid)` loads ViewMeeting and intercepts the
+   JSON (and, when minutes are published, clicks the MINUTES tab to capture
+   `GetMeetingMinutes`, then returns to the agenda tab); `build_record` parses
+   it; attachments are downloaded (meeting-level by URL, per-item via the
+   accordion-click flow); then `agenda.md`, `minutes.md`, `meeting.json`, and the
+   raw HTML/JSON are written.
 4. Write a top-level `index.json`. One failed meeting is logged and skipped, not
    fatal.
 
@@ -210,6 +239,9 @@ data/meetings/index.json  one entry per scraped meeting
 - Use `chromium.launch()` + fresh context, **not** `launch_persistent_context()`.
 - Swallow `net::ERR_ABORTED` on `goto` and "page is navigating" on `content()`.
 - Agenda `Title` already includes its `I.`/`A.`/`1.` label — don't re-add `bulletLabel`.
+- `GetMinutes` is an empty decoy; real minutes come from `GetMeetingMinutes`,
+  which only fires after clicking the top-level MINUTES tab (`role=tab`,
+  `aria-controls=tab2`). Click back to `tab1` afterward.
 - Attachment GET endpoints return 405; the real download is a POST → catch the
   browser **download event** instead.
 - The agenda tree is an **accordion** and re-renders on click → re-query icons by

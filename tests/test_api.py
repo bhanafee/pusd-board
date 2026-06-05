@@ -5,10 +5,15 @@ from pusd_board import api
 from pusd_board.fetch import _clean_download_name
 
 FIXTURE = Path(__file__).parent / "fixtures" / "api_74109.json"
+MINUTES_FIXTURE = Path(__file__).parent / "fixtures" / "api_minutes_50236.json"
 
 
 def _api():
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def _api_minutes():
+    return json.loads(MINUTES_FIXTURE.read_text(encoding="utf-8"))
 
 
 def test_flatten_items_is_ordered_and_typed():
@@ -41,6 +46,22 @@ def test_unpublished_minutes_is_empty():
     # MID 74109 is an upcoming meeting: no published minutes.
     assert api.minutes_blocks(_api()) == []
     assert api.has_published_minutes(_api()) is False
+
+
+def test_published_minutes_parsed_from_meeting_minutes():
+    # MID 50236 has published minutes captured from GetMeetingMinutes.
+    blocks = api.minutes_blocks(_api_minutes())
+    assert api.has_published_minutes(_api_minutes()) is True
+    assert len(blocks) > 5
+    # Every block carries the rendering fields.
+    for b in blocks:
+        assert set(b) == {"title", "html", "level"}
+        assert b["html"].strip()
+    # The attendance roster leads, captured from AttendessHtml.
+    assert blocks[0]["title"] == "Attendance"
+    assert "Voting Members" in blocks[0]["html"]
+    # Per-item minute text is present (roll-call narrative).
+    assert any("called the meeting to order" in b["html"] for b in blocks)
 
 
 def test_clean_download_name_strips_temp_suffix():

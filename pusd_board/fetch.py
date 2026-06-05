@@ -42,11 +42,17 @@ _BLOCK_MARKERS = (
 _MIN_OK_BYTES = 3000
 
 # JSON API endpoints the Angular viewer loads, mapped to friendly keys.
+#
+# Note the two distinct minutes endpoints: ``GetMinutes`` fires on the initial
+# agenda load but returns an empty stub. The *populated* minutes (attendance +
+# per-item notes) come from ``GetMeetingMinutes``, which the app only requests
+# once the top-level MINUTES tab is selected -- see ``_capture_minutes``.
 _API_ENDPOINTS = {
     "meeting": "/Services/api/GetMeeting/",
     "items": "/Services/api/MeetingView/GetItemsTreeDTO/",
     "docs": "/Services/api/GetSupportingDocuments/",
     "minutes": "/Services/api/GetMinutes/",
+    "meeting_minutes": "/Services/api/GetMeetingMinutes/",
     "tabs": "/Services/api/GetVerticalTab/",
 }
 
@@ -163,12 +169,19 @@ class BrowserSession:
     def get_listing(self) -> str:
         return self._navigate(config.LISTING_URL)
 
-    def capture_meeting(self, mid: str, *, settle: float = 5.0) -> MeetingPayload:
+    def capture_meeting(
+        self, mid: str, *, settle: float = 5.0, want_minutes: bool = False
+    ) -> MeetingPayload:
         """Load a meeting's ViewMeeting page and capture its JSON API payloads.
 
-        The agenda, minutes, supporting documents and metadata all arrive as
-        JSON requested by the Angular app; we intercept those responses rather
-        than scraping the rendered DOM.
+        The agenda, supporting documents and metadata all arrive as JSON
+        requested by the Angular app; we intercept those responses rather than
+        scraping the rendered DOM.
+
+        When ``want_minutes`` is set (the listing flagged published minutes), we
+        also click the MINUTES tab so the app requests ``GetMeetingMinutes`` and
+        capture that, then switch back to the AGENDA tab so the accordion is
+        available for the subsequent attachment download.
         """
         assert self._page is not None and self._ctx is not None
         captured: dict[str, object] = {}
@@ -197,10 +210,43 @@ class BrowserSession:
                     break
                 self._page.wait_for_timeout(500)
             self._page.wait_for_timeout(1500)
+            if want_minutes:
+                self._capture_minutes(captured)
             html = self._content()
         finally:
             self._page.remove_listener("response", on_response)
         return MeetingPayload(mid=mid, html=html, api=captured)
+
+    def _capture_minutes(self, captured: dict[str, object], *, timeout: float = 12.0) -> None:
+        """Select the MINUTES tab to trigger ``GetMeetingMinutes``, then restore
+        the AGENDA tab.
+
+        The populated minutes payload is only requested when the top-level
+        MINUTES tab (``role=tab`` / ``aria-controls=tab2``) is activated. We
+        click it, wait for the response to be captured, then re-select the
+        AGENDA tab (``tab1``) so the agenda accordion is in place for the
+        per-item attachment download that follows.
+        """
+        page = self._page
+        assert page is not None
+        try:
+            minutes_tab = page.locator("[role=tab][aria-controls='tab2']").first
+            if minutes_tab.count() == 0 or not minutes_tab.is_visible():
+                return
+            minutes_tab.click(timeout=5_000)
+        except Exception:
+            return
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if "meeting_minutes" in captured:
+                break
+            page.wait_for_timeout(300)
+        # Return to the agenda view for attachment downloads.
+        try:
+            page.locator("[role=tab][aria-controls='tab1']").first.click(timeout=5_000)
+            page.wait_for_selector("#dvVM .node-item", timeout=10_000)
+        except Exception:
+            pass
 
     def download_item_attachments(self, dest_dir: str | Path) -> list[tuple[str, str, str]]:
         """Download per-agenda-item attachment files from the current meeting page.

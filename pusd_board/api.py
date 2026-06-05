@@ -3,11 +3,12 @@
 The Angular viewer requests several endpoints; :class:`fetch.MeetingPayload`
 collects their responses under these keys:
 
-  ``meeting``  -> meeting metadata, incl. HeaderHTML/FooterHTML (procedures)
-  ``items``    -> ``{"Items": [...]}`` nested agenda-item tree
-  ``docs``     -> meeting-level ``{"Attachment": [...], "HyperLink": [...]}``
-  ``minutes``  -> minutes object (``Minutes`` html + ``ChildMinutesLst``)
-  ``tabs``     -> which viewer tabs are populated
+  ``meeting``          -> meeting metadata, incl. HeaderHTML/FooterHTML
+  ``items``            -> ``{"Items": [...]}`` nested agenda-item tree
+  ``docs``             -> meeting-level ``{"Attachment": [...], "HyperLink": [...]}``
+  ``minutes``          -> empty ``GetMinutes`` stub (ignored)
+  ``meeting_minutes``  -> populated ``GetMeetingMinutes`` (attendance + item notes)
+  ``tabs``             -> which viewer tabs are populated
 
 Everything here is defensive: any endpoint may be missing or ``null``.
 """
@@ -106,27 +107,50 @@ def supporting_docs(api: dict) -> tuple[list[Attachment], list[Hyperlink]]:
 
 # -- minutes ---------------------------------------------------------------
 def minutes_blocks(api: dict) -> list[dict]:
-    """Return minutes as a flat list of ``{title, html}`` blocks, or ``[]``.
+    """Return minutes as an ordered list of ``{title, html, level}`` blocks.
 
-    The root minutes object carries top-level ``Minutes`` html plus a
-    ``ChildMinutesLst`` of per-agenda-item minute entries.
+    Published minutes arrive from the ``GetMeetingMinutes`` endpoint (captured
+    under the ``meeting_minutes`` key) as:
+
+      ``AttendessHtml``  -> attendance roster (HTML)
+      ``MeetingMinutes`` -> meeting-level note (usually empty)
+      ``LstItemMinutes`` -> recursive item tree, each node carrying a ``Title``,
+                            an optional ``Minutes`` HTML body and
+                            ``ChildMinutesLst`` children.
+
+    We emit the attendance block first, then one block per item that actually
+    has minute text, preserving the outline ``Level`` for rendering. (The older
+    ``GetMinutes`` payload is an empty stub and is ignored.)
     """
-    root = api.get("minutes")
+    root = api.get("meeting_minutes")
     if not isinstance(root, dict):
         return []
 
     blocks: list[dict] = []
 
-    def walk(node: dict) -> None:
-        node = _as_dict(node)
-        html = node.get("Minutes")
-        title = (node.get("Title") or "").strip()
-        if html and html.strip():
-            blocks.append({"title": title, "html": html})
-        for child in _as_list(node.get("ChildMinutesLst")):
-            walk(child)
+    attendance = root.get("AttendessHtml")
+    if attendance and attendance.strip():
+        blocks.append({"title": "Attendance", "html": attendance, "level": 0})
 
-    walk(root)
+    top = _as_dict(root.get("MeetingMinutes")).get("Minutes")
+    if top and top.strip():
+        blocks.append({"title": "", "html": top, "level": 0})
+
+    def walk(nodes: list) -> None:
+        for node in nodes:
+            node = _as_dict(node)
+            html = node.get("Minutes")
+            if html and html.strip():
+                blocks.append(
+                    {
+                        "title": (node.get("Title") or "").strip(),
+                        "html": html,
+                        "level": node.get("Level", 0),
+                    }
+                )
+            walk(_as_list(node.get("ChildMinutesLst")))
+
+    walk(_as_list(root.get("LstItemMinutes")))
     return blocks
 
 
