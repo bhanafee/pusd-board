@@ -25,6 +25,11 @@ from `/Services/api/...` endpoints. So the scraper:
    API responses** (`GetMeeting`, `GetItemsTreeDTO`, `GetSupportingDocuments`,
    `GetMinutes`) rather than scraping the rendered DOM.
 
+> 📖 **For the full story** — how each of the site's three layers works
+> (Incapsula bot protection, the WebForms listing grid, the Angular JSON API),
+> the per-item attachment-download flow, and the design decisions behind the
+> scraper — see [`docs/SCRAPING_NOTES.md`](docs/SCRAPING_NOTES.md).
+
 ## Setup
 
 ```bash
@@ -72,6 +77,7 @@ pytest
 ## Notes
 
 This scrapes **public** records. It throttles requests
-(`config.REQUEST_DELAY_SECONDS`) to stay polite. The sampled meetings expose
-meeting-level hyperlinks but no per-item file attachments; the attachment
-plumbing is in place for meetings that do include them.
+(`config.REQUEST_DELAY_SECONDS`) to stay polite. Meetings expose meeting-level
+hyperlinks and, on many agendas, per-item backup PDFs (downloaded from the
+viewer's accordion); see [`docs/SCRAPING_NOTES.md`](docs/SCRAPING_NOTES.md) for
+how that download flow works.
